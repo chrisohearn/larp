@@ -3862,8 +3862,23 @@ pub(crate) mod texture_check {
 /// cannot make: unordered access (to a buffer or a 2D texture) or a shader
 /// view. Writes to it are dropped, reads give zeros.
 pub(super) fn null_for(view: &View, at: D3D12_CPU_DESCRIPTOR_HANDLE) {
+    null_for_with_buffer(view, at, |r| crate::resource::buffer_bytes(*r as crate::object::This).is_some());
+}
+
+/// Clear a retired view using its retained host resource. The title resource
+/// named by the view can already be gone when its staging slot retires.
+pub(super) fn null_for_staged(view: &View, at: D3D12_CPU_DESCRIPTOR_HANDLE, resource: &ID3D12Resource) {
+    // SAFETY: the staged view owns this resource until after the slot is cleared.
+    let buffer = unsafe { resource.GetDesc() }.Dimension == D3D12_RESOURCE_DIMENSION_BUFFER;
+    null_for_with_buffer(view, at, |_| buffer);
+}
+
+fn null_for_with_buffer(
+    view: &View,
+    at: D3D12_CPU_DESCRIPTOR_HANDLE,
+    is_buffer: impl Fn(&usize) -> bool,
+) {
     let Some(host) = host() else { return };
-    let is_buffer = |r: &usize| crate::resource::buffer_bytes(*r as crate::object::This).is_some();
     // Unordered views: whether a buffer, and the title's view dimension.
     let (buffer, dimension) = match view {
         View::Unordered(r, _, desc) => (
